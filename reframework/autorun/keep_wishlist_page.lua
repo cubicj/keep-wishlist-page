@@ -53,13 +53,19 @@ local ok, err = pcall(function()
     local savedIndex = -1
     local savedFrame = -1
     local frameCount = 0
-    local savedWishlistStr = ""
+    local savedWishlistAddr = 0
 
     safe_hook(removeEntry, function(args)
         if not config.enabled then return end
-        savedIndex = sdk.to_int64(args[3]) & 0xFFFFFFFF
+        local rawIndex = sdk.to_int64(args[3])
+        local maskedIndex = rawIndex & 0xFFFFFFFF
+        if maskedIndex >= 0x80000000 then
+            return
+        end
+        savedIndex = maskedIndex
         savedFrame = frameCount
-        savedWishlistStr = tostring(sdk.to_managed_object(args[2]))
+        local wishlist = sdk.to_managed_object(args[2])
+        savedWishlistAddr = wishlist and wishlist:get_address() or 0
     end)
 
     safe_hook(updateWindow, function(args)
@@ -69,15 +75,18 @@ local ok, err = pcall(function()
         if not config.enabled or savedIndex < 0 then return retval end
         local this = thread.get_hook_storage().this
         if not this then return retval end
-        if tostring(this) ~= savedWishlistStr then
+        local thisAddr = this:get_address()
+        if thisAddr ~= savedWishlistAddr then
             local equipPC = this:get_field("_EquipPageControl")
             if equipPC then
                 local maxElements = equipPC:call("get__MaxElementNum")
-                local index = savedIndex
-                if index >= maxElements then
-                    index = math.max(0, maxElements - 1)
+                if maxElements and maxElements > 0 then
+                    local index = savedIndex
+                    if index >= maxElements then
+                        index = math.max(0, maxElements - 1)
+                    end
+                    equipPC:call("setCursorFromIndexInAll", index)
                 end
-                equipPC:call("setCursorFromIndexInAll", index)
             end
         end
         return retval
